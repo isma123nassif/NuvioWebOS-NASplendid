@@ -143,10 +143,11 @@ function isAddonRemoteMode() {
 }
 
 async function shouldShowProfileSelection() {
-  await ProfileSyncService.pull();
-  const profiles = await ProfileManager.getProfiles();
+  const [profiles, pinStates] = await Promise.all([
+    ProfileManager.getProfiles(),
+    ProfileSyncService.pullProfileLockStates().catch(() => null),
+  ]);
   const activeProfileId = ProfileManager.getActiveProfileId();
-  const pinStates = await ProfileSyncService.pullProfileLockStates();
   const activeProfileHasPin = Boolean(
     pinStates?.[String(activeProfileId)] ||
     pinStates?.[Number(activeProfileId)],

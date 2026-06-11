@@ -88,22 +88,35 @@ export const StartupSyncService = {
     let didApplyProfileSettings = false;
     for (let attempt = 1; attempt <= MAX_PULL_ATTEMPTS; attempt += 1) {
       try {
-        const profiles = await ProfileSyncService.pull();
-        const profileIds = await collectKnownProfileIds(profiles);
-        for (const profileId of profileIds) {
-          didApplyProfileSettings = (await ProfileSettingsSyncService.pull(profileId)) || didApplyProfileSettings;
+        const [profileResult] = await Promise.allSettled([
+          ProfileSyncService.pull(),
+          CollectionSyncService.pull(),
+          PluginSyncService.pull(),
+          LibrarySyncService.pull(),
+          SavedLibrarySyncService.pull(),
+          WatchedItemsSyncService.pull(),
+          WatchProgressSyncService.pull(),
+        ]);
+
+        if (profileResult.status === "rejected") {
+          throw profileResult.reason;
         }
+
+        const profileIds = await collectKnownProfileIds(profileResult.value);
+
+        const settingsResults = await Promise.allSettled(
+          profileIds.map((profileId) => ProfileSettingsSyncService.pull(profileId))
+        );
+        didApplyProfileSettings = settingsResults.some(
+          (result) => result.status === "fulfilled" && result.value
+        );
+
         if (didApplyProfileSettings) {
           await I18n.init();
           ThemeManager.apply();
           I18n.apply();
         }
-        await CollectionSyncService.pull();
-        await PluginSyncService.pull();
-        await LibrarySyncService.pull();
-        await SavedLibrarySyncService.pull();
-        await WatchedItemsSyncService.pull();
-        await WatchProgressSyncService.pull();
+
         return didApplyProfileSettings;
       } catch (error) {
         console.warn(`Startup sync pull failed (attempt ${attempt}/${MAX_PULL_ATTEMPTS})`, error);
